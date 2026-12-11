@@ -46,6 +46,20 @@
   .icon-btn:hover{background:rgba(255,255,255,.18);transform:scale(1.06)}
   .icon-btn:active{transform:scale(.94)}
   #muteBtn.off{opacity:.5}
+
+  /* 按钮行 */
+  .btnrow{display:flex;gap:10px;align-items:center;pointer-events:auto}
+  #micBtn{pointer-events:none;cursor:pointer;font-family:inherit;font-weight:600;
+    padding:14px 20px;border-radius:999px;font-size:14px;letter-spacing:.1em;color:#fff;
+    border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    opacity:0;transform:translateY(10px);
+    transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1),background .25s ease}
+  #micBtn.on{opacity:1;transform:none;pointer-events:auto}
+  #micBtn:hover{background:rgba(255,255,255,.18)}
+  #micBtn.live{background:rgba(255,116,182,.55);border-color:rgba(255,255,255,.65);
+    animation:micPulse 1.2s ease-in-out infinite}
+  @keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,140,200,.5)}55%{box-shadow:0 0 0 14px rgba(255,140,200,0)}}
   /* 底部：吹蜡烛按钮 */
   #ui{gap:16px}
   #blowBtn{pointer-events:none;cursor:pointer;font-family:inherit;font-weight:600;
@@ -69,7 +83,8 @@
     opacity:0;transition:opacity .45s ease,transform .45s ease;pointer-events:none}
   #toast.on{opacity:1;transform:translate(-50%,0)}
   @media (max-width:520px){
-    #blowBtn{font-size:13px;padding:12px 24px;letter-spacing:.14em}
+    #blowBtn{font-size:13px;padding:12px 22px;letter-spacing:.14em}
+    #micBtn{font-size:12.5px;padding:12px 16px;letter-spacing:.06em}
     #toast{font-size:11.5px;bottom:calc(118px + env(safe-area-inset-bottom))}
     .icon-btn{width:40px;height:40px;font-size:16px}
   }
@@ -84,8 +99,11 @@
   <button id="muteBtn" class="icon-btn" aria-label="音乐开关" title="音乐开关">🔊</button>
 </div>
 <div id="ui">
-  <button id="blowBtn" aria-label="吹蜡烛">吹蜡烛 🎂</button>
-  <p id="hint">轻点任意处 · <b>音乐与烟花一起开始</b> ✨</p>
+  <div class="btnrow">
+    <button id="blowBtn" aria-label="吹蜡烛">吹蜡烛 🎂</button>
+    <button id="micBtn" class="ghost" aria-label="对着麦克风吹气灭蜡烛">🎤 吹气</button>
+  </div>
+  <p id="hint">拖动转一圈看 · <b>轻点放烟花</b> ✨</p>
 </div>
 <div id="toast"></div>
 <script>
@@ -4533,7 +4551,7 @@
     firework(x, y, hues[clicks % hues.length]);
     hopT = 0;
     clicks++;
-    if (clicks === 1) { hintEl.innerHTML = '点蜡烛可以吹灭 · <b>许个愿</b> 🎂'; }
+    if (clicks === 1) { hintEl.innerHTML = '点蜡烛可吹灭 · 拖动可转一圈 · <b>许个愿</b> 🎂'; }
     if (clicks >= 4) { hintEl.style.opacity = '0'; }
   }
 
@@ -4555,18 +4573,43 @@
     startMusic();
   }
 
-  window.addEventListener('pointerdown', function (e) {
-    if (e.target && e.target.closest && e.target.closest('#ui, #topbar')) return;
-    firstGesture();
-    var ci = pickCandle(e.clientX, e.clientY);
+  // 拖动 = 360° 转场景；轻点 = 点蜡烛 / 放烟花
+  var spin = 0, spinVel = 0, userRotated = false;
+  var dragging = false, didMove = false;
+  var lastX = 0, downX = 0, downY = 0, downT = 0, lastDx = 0;
+
+  function handleTap(x, y) {
+    var ci = pickCandle(x, y);
     if (ci >= 0 && candles[ci].burning) {
       hopT = 0;
       blowOne(ci);
       if (litCount() === 0) setTimeout(finale, 260);
       return;
     }
-    boom(e.clientX, e.clientY);
-  }, { passive: true });
+    boom(x, y);
+  }
+
+  window.addEventListener('pointerdown', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#ui, #topbar')) return;
+    firstGesture();
+    dragging = true; didMove = false; lastDx = 0;
+    lastX = downX = e.clientX; downY = e.clientY;
+    downT = (window.performance || Date).now();
+  });
+
+  window.addEventListener('pointerup', function (e) {
+    if (!dragging) return;
+    dragging = false;
+    var moved = Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY);
+    var dtms = (window.performance || Date).now() - downT;
+    if (didMove || moved > 12) {
+      spinVel = Math.max(-7, Math.min(7, lastDx * 0.55));
+    } else if (dtms < 700) {
+      handleTap(e.clientX, e.clientY);
+    }
+  });
+
+  window.addEventListener('pointercancel', function () { dragging = false; });
 
   blowBtn.addEventListener('click', function (e) {
     e.stopPropagation();
@@ -4583,6 +4626,16 @@
     pointer.x = e.clientX; pointer.y = e.clientY;
     pointer.nx = (e.clientX / W - 0.5) * 2;
     pointer.ny = (e.clientY / H - 0.5) * 2;
+
+    if (dragging) {
+      var dx = e.clientX - lastX;
+      lastX = e.clientX; lastDx = dx;
+      if (Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY) > 8) didMove = true;
+      if (didMove) {
+        spin += dx * 0.011;
+        userRotated = true;
+      }
+    }
   }, { passive: true });
 
   window.addEventListener('pointerleave', function () {
@@ -5010,6 +5063,101 @@
   }
 
   /* ============================================================
+   * 8. 吹气灭蜡烛：麦克风检测"呼——"
+   * ============================================================ */
+  var micBtn = document.getElementById('micBtn');
+  var micStream = null, micCtx = null, micAnalyser = null, micTD = null, micFD = null;
+  var micOn = false, blowHold = 0, lastExtinguishAt = -9, windLevel = 0;
+
+  function stopMic() {
+    micOn = false;
+    windLevel = 0;
+    if (micBtn) { micBtn.classList.remove('live'); micBtn.textContent = '🎤 吹气'; }
+    if (micStream) {
+      micStream.getTracks().forEach(function (tr) { tr.stop(); });
+      micStream = null;
+    }
+    if (micCtx) { try { micCtx.close(); } catch (err) {} micCtx = null; }
+    micAnalyser = null; micTD = null; micFD = null;
+  }
+
+  function enableMic() {
+    if (micOn) { stopMic(); toast('已关掉麦克风'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('这个浏览器不支持麦克风，点「吹蜡烛」也一样 🎂');
+      return;
+    }
+    if (litCount() === 0) relightAll();
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    }).then(function (stream) {
+      micStream = stream;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      micCtx = new AC();
+      var src = micCtx.createMediaStreamSource(stream);
+      micAnalyser = micCtx.createAnalyser();
+      micAnalyser.fftSize = 1024;
+      micAnalyser.smoothingTimeConstant = 0.35;
+      src.connect(micAnalyser);
+      if (micCtx.state === 'suspended') micCtx.resume();   // 关键：否则分析器拿不到数据
+      micTD = new Float32Array(micAnalyser.fftSize);
+      micFD = new Uint8Array(micAnalyser.frequencyBinCount);
+      micOn = true;
+      micBtn.classList.add('live');
+      micBtn.textContent = '🎤 吹气中';
+      toast('对着手机吹一口气，把蜡烛吹灭 💨');
+    }).catch(function () {
+      stopMic();
+      toast('没拿到麦克风权限，点「吹蜡烛」也能吹灭 🎂');
+    });
+  }
+
+  function updateBlow(dt) {
+    if (!micOn || !micAnalyser) return;
+    if (micCtx && micCtx.state === 'suspended') micCtx.resume();
+    micAnalyser.getFloatTimeDomainData(micTD);
+    var sum = 0;
+    for (var i = 0; i < micTD.length; i++) sum += micTD[i] * micTD[i];
+    var rms = Math.sqrt(sum / micTD.length);
+
+    // 宽频噪声 = 吹气；音乐/说话更像单根尖峰，用"平均值/峰值"区分
+    micAnalyser.getByteFrequencyData(micFD);
+    var bandSum = 0, bandMax = 1;
+    for (var b = 2; b < 80; b++) {
+      bandSum += micFD[b];
+      if (micFD[b] > bandMax) bandMax = micFD[b];
+    }
+    var flatness = (bandSum / 78) / bandMax;
+    var blowing = rms > 0.04 && flatness > 0.12;
+
+    windLevel += ((blowing ? Math.min(1, rms * 5) : 0) - windLevel) * Math.min(1, dt * 10);
+
+    if (blowing) {
+      blowHold += dt;
+      if (blowHold > 0.15 && t - lastExtinguishAt > 0.2 && litCount() > 0) {
+        lastExtinguishAt = t;
+        var lit = candles.filter(function (c) { return c.burning; });
+        lit.sort(function (a, b2) { return b2.z - a.z; });
+        var c0 = lit[0];
+        if (c0) {
+          c0.burning = false;
+          smoke(c0.x, c0.y, c0.z);
+          hopT = 0;
+          if (litCount() === 0) { stopMic(); finale(); }
+        }
+      }
+    } else {
+      blowHold = Math.max(0, blowHold - dt * 2.5);
+    }
+  }
+
+  micBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    firstGesture();
+    enableMic();
+  });
+
+  /* ============================================================
    * 5. 主循环
    * ============================================================ */
   var clock = new THREE.Clock();
@@ -5027,13 +5175,20 @@
       rider.rotation.x = Math.sin(t * 1.09 + 1.2) * 0.02;
     }
     updateSmoke(dt);
+    updateBlow(dt);
 
     // --- 3D ---
+    if (!dragging) {
+      spin += spinVel * dt;
+      spinVel *= Math.pow(0.06, dt);
+      if (Math.abs(spinVel) < 0.02) spinVel = 0;
+    }
+    var swayAmp = userRotated ? 0 : 0.30;
     if (!reduce) {
-      cakeGroup.rotation.y = Math.sin(t * 0.24) * 0.30 + pointer.nx * 0.16;
+      cakeGroup.rotation.y = spin + Math.sin(t * 0.24) * swayAmp + pointer.nx * 0.10;
       cakeGroup.position.y = Math.sin(t * 0.9) * 0.018;
     } else {
-      cakeGroup.rotation.y = -0.12;
+      cakeGroup.rotation.y = spin - 0.12;
     }
     if (hopT < 1) {
       hopT = Math.min(1, hopT + dt * 1.9);
@@ -5051,9 +5206,9 @@
       var s2 = cd.k;
       cd.flame.visible = s2 > 0.02;
       if (cd.flame.visible) {
-        cd.flame.scale.set(s2 * (1 + n * 0.12), s2 * (1 + n * 0.3), s2 * (1 + n * 0.12));
+        cd.flame.scale.set(s2 * (1 + n * 0.12), s2 * (1 + n * 0.3) * (1 - windLevel * 0.28), s2 * (1 + n * 0.12));
         cd.flame.position.y = cd.base + n * 0.008;
-        cd.flame.rotation.z = n * 0.09 + (1 - s2) * 0.5;
+        cd.flame.rotation.z = n * 0.09 + (1 - s2) * 0.5 + windLevel * 1.1;
         cd.glow.material.opacity = Math.max(0, (0.38 + n * 0.16) * s2);
       } else {
         cd.glow.material.opacity = 0;
@@ -5155,7 +5310,7 @@
     started = true;
     resize();
     hintEl.classList.add('on');
-    setTimeout(function () { blowBtn.classList.add('on'); }, 1600);
+    setTimeout(function () { blowBtn.classList.add('on'); micBtn.classList.add('on'); }, 1600);
     clock.start();
     tick();
     if (!reduce) {
